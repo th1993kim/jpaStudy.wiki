@@ -176,4 +176,133 @@ public interface MemberRepository extends JpaRepository<Member, Long>, MemberRep
 **만약 Impl대신 다른 이름을 사용하고 싶으면 repository-impl-postfix 속성을 변경한다.**
 ```java
 @EnableJpaRepositories(basePackages = "jpabook.jpashop.repository", repositoryImplementationPostfix = "Impl")
-``` 
+```  
+
+## Web 확장  
+식별자로 도메인 클래스를 바인딩해주는 도메인 클래스 컨버터 기능, 페이징 정렬기능 알아보기  
+
+* 설정  
+Config파일에  
+```java
+@Configuration
+@EnableWebMvc
+@EnableSpringDataWebSupoort
+public class WebAppConfig {
+ ...
+}
+```  
+
+설정을 완료하면 도메인 클래스 컨버터와 페이징과 정렬을 위한 HandlerMethodArgumentResolver가 스프링 빈으로 등록된다.  
+
+* 도메인 클래스 컨버터 기능    
+HTTP 파라미터로 넘어온 엔티티 아이디로 엔티티 객체를 찾아서 바인딩해준다.  
+EX) 요청 URL: /member/memberUpdateForm?id=1  
+```java
+@Controller
+public class MemberController {
+  @RequestMapping("/member/memberUpdateForm")
+  public String memberUpdateForm(@RequestParam("id") Member member, Model model) {
+     model.addAttribute("member", member);
+     return "member/memberSaveForm";
+  }
+}
+```  
+
+@RequestParam("id")를 통해서 id값을 받지만, 도메인 클래스 컨버터가 중간에 동작해서 아이디를 회원 엔티티 객체로 변환해서 넘겨준다.  
+**도메인 클래스 컨버터를 통해 넘어온 회원 엔티티를 컨트롤러에서 직접 수정해도 실제 데이터베이스에는 반영되지 않는다.**  
+(영속성 컨텍스트와 트랜잭션 관계 때문에)  
+
+* 페이징과 정렬 기능  
+- 페이징 기능: PageableHandlerMethodArgumentResolver  
+- 정렬 기능: SortHandlerMethodArgumentResolver  
+EX)
+```java  
+@RequestMapping(value = "/members", method = RequestMethod.GET)  
+public String list(Pageable pageable, Model model) {
+  Page<Member> page = memberService.findMembers(pageable);  
+  model.addAttribute("members" page.getContent());
+  return "member/memberList";
+}
+```  
+파라미터로 Pageable을 받는데, Pageable은 인터페이스며, 실제는 org.springframework.data.domain.PageRequest 객체가 생성된다.  
+
+요청 파라미터는 다음과 같다.  
+- page : 현재 페이지, 0부터 시작  
+- size : 한 페이지에 노출할 데이터 건수  
+- sort : 정렬 조건을 정의한다.  
+예시 : /members/page=0&size=20&sort=name,desc&sort=address.city  
+만약 1부터 시작하고 싶으면 PageHandlerMethodArgumentResolver를 빈으로 직접 등록하고 setOneIndexedParameters를 true로 설정한다.   
+
+사용해야할 페이징 정보가 둘 이상이면 접두사를 사용해서 구분할 수 있다.  
+```java
+public String list(
+  @Qualifier("member") Pageable memberPageable,
+  @Qualifier("order") Pageable orderPageable, ...
+```
+예시 : /members?member_page=0&order_page=1  
+
+기본값을 변경하려면 @PageableDefault 어노테이션을 붙여서 설정을 해준다.  (Pageable 파라미터 앞에 )  
+
+## 스프링 데이터 JPA 제공 구현체  
+스프링이 제공하는 공통 인터페이스는 SimpleJpaRepository 클래스가 구현한다.  
+해당 클래스를 조금 분석해보자면..    
+@Repository : JPA 예외를 스프링이 추상화한 예외로 반환한다.  
+@Transactional 트랜잭션 적용 : JPA의 모든 변경은 트랜잭션 안에서 이루어져야 하기 때문에 데이터를 CUD하는 메서드에 Transactional 처리가 되어있다.  
+@Transactional(readOnly=true) : 데이터를 조회 할 때 플러시를 생략해서 약간의 성능 향상을 이룰 수 있다.  
+save()메소드 : 저장할 엔티티가 새로운 엔티티면 저장(persist), 이미 있으면 병합(merge)한다.  판단 기준은 식별자가 객체일때는 null, 기본타입일 때 숫자가 0값이면  
+새로운 엔티티로 판단하고, 필요하면 엔티티에 Persistable 인터페이스를 구현해서 판단 로직을 변경할 수 있다.  
+```java
+public interface Persistable<Id extends Serializable> extends Serializable {
+  ID getId();
+  boolean isNew();
+}
+```  
+
+## 스프링 데이터 JPA + QueryDSL 통합  
+스프링 데이터 JPA는 2가지 방법으로 QueryDSL을 지원한다.  
+* QueryDslPredicateExecutor 사용  
+```java
+public interface ItemRepository extends JpaRepository<Item, Long>, QueryDslPredicateExecutor<Item> {
+}  
+
+QItem item = QItem.item;
+itemRepository.findAll(
+  item.name.contains("장난감").and(item.price.between(10000, 20000))
+);
+```    
+또한 해당 인터페이스는 QueryDsl을 검색조건으로 사용하면서 스프링 데이터JPA가 제공하는 페이징과 정렬기능도 함께 사용할 수 있다.  
+(클래스 메서드내에 Page<T> finAll() 메서드 사용)   
+
+* QueryDslRepositorySupport 사용  
+QueryDSL의 모든 기능을 사용하려면 JPAQuery 객체를 직접 생성해서 사용하면 된다.  \
+이떄, 스프링 데이터 JPA가 제공하는 QueryDslRepositorySupport를 상속받아 사용한다.    
+```java
+public interface CustomOrderRepository{
+  public List<Order> search(OrderSerach orderSearch);
+} 
+
+public class OrderRepositoryImpl extends QueryDslRepositorySupport implements CustomOrderRepository {
+  public OrderRepositoryImpl() {
+    super(Order.class);
+  }
+  
+  @Override
+  public List<Order> search(OrderSerach orderSearch) {
+    QOrder order = QOrder.order;
+    QMember member = QMember.member;
+    
+    JPQLQuery query = from(order);
+    
+    if (StringUtils.hasText(orderSearch.getMemberName())) { 
+       query.leftJoin(order.member, member)
+            .where(member.name.contains(orderSearch.getMemberName()));
+    }
+
+    if (orderSerach.getOrderStatus() != null) {
+       query.where(order.status.eq(orderSearch.getOrderStatus()));
+    }
+
+    return queryList(order);
+  }
+}
+```  
