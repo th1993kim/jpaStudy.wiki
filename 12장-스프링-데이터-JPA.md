@@ -146,7 +146,53 @@ forCounting 속성은 반환타입으로 Page인터페이스를 적용하면 추
 
 
 ## 명세  
-?????????????
+예시로 데이터를 검색하기 위한 제약 조건 하나하나를 술어라 할 수 있는데, 이것을 AND , OR 연산자로 조합시켜 만드는 것이 명세이다.  
+스프링 데이터 JPA는 술어를 Specification클래스로 정의 했다.  
+Specification은 컴포지트 패턴으로 구성되어있어,  여러 Specification을 조합할 수 있다. 
+명세기능을 사용하려면 레포지토리에서 JpaSpecificationExecutor 인터페이스를 상속받으면 된다.  
+```java
+public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecificationExecutor<Order> {
+}
+```  
+
+명세 정의하기  
+```java
+public class OrderSpec {
+  
+  public static Specification<Order> memberName(final String memberName) {
+     return new Specification<Order>() {
+        public Predicate toPredicate(Root<Order> root, CriteriaQuery<?> query, CriteriaBuilder builder) {
+          if (StringUtils.isEmpty(memberName)) return null;
+          
+          Join<Order, Member> m = root.join("member", JoinType.INNER);
+          return builder.equal(m.get("name"), memberName);
+        }
+     }
+  }
+
+  public static Specification<Order> isOrderStatus() {
+     return new Specification<Order>() {
+        public Predicate toPredicate(Root<Order> root, CriteriaQuery<?> query, CriteriaBuilder builder) {
+          return builder.equal(root.get("status"), OrderStatus.ORDER);
+        }
+     }
+  }
+}
+```  
+
+사용법은 다음과 같다.  
+사용시 import static을 사용하면 다음과 같이 읽기 쉬운코드로 사용할 수 있다.
+```java
+import static **.Specifications.*;
+import static **.OrderSpec.*;
+
+public List<Order> findOrders(String name) {
+  List<Order> orderList = orderRepository.findAll(
+    where(memberName(name)).and(isOrderStatus))
+  );
+  return orderList;
+}
+```
 
 ## 사용자 정의 레포지토리 구현  
 다양한 이유로 메소드를 직접 구현해야할 때가 잇는데, 그렇다고 레포지토리를 직접 구현하면 공통인터페이스가 제공하는 기능 까지 모두 구현해야하므로  
