@@ -145,4 +145,35 @@ forCounting 속성은 반환타입으로 Page인터페이스를 적용하면 추
 ***
 
 
-## 명세
+## 명세  
+?????????????
+
+## 사용자 정의 레포지토리 구현  
+다양한 이유로 메소드를 직접 구현해야할 때가 잇는데, 그렇다고 레포지토리를 직접 구현하면 공통인터페이스가 제공하는 기능 까지 모두 구현해야하므로  
+우회하는 방법을 사용해야한다.  
+
+먼저 다음과 같은 사용자 정의 인터페이스를 먼저 정의 하여야한다.  
+```java
+public interface MemberRepositoryCustom {
+  public List<Member> findMemberCustom();
+}
+```  
+
+다음은 사용자 정의 인터페이스를 구현한 클래스를 작성해야한다.  이때 규칙이 있는데,
+인터페이스 이름 + Impl로 이름을 지어야한다. 이렇게 해야 스프링 데이터 JPA가 사용자 정의 구현 클래스로 인식한다.  
+```java
+public class MemberRepositoryImpl implements MemberRepositoryCustom {
+  @Override
+  public List<Member> findMemberCustom() { //구현 }
+}
+``` 
+마지막으로 레포지토리 인터페이스에서 사용자 정의 인터페이스도 상속받는다.  
+
+```java
+public interface MemberRepository extends JpaRepository<Member, Long>, MemberRepositoryCustom { 
+}
+```
+**만약 Impl대신 다른 이름을 사용하고 싶으면 repository-impl-postfix 속성을 변경한다.**
+```java
+@EnableJpaRepositories(basePackages = "jpabook.jpashop.repository", repositoryImplementationPostfix = "Impl")
+``` 
